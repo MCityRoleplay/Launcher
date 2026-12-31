@@ -55,7 +55,8 @@
       {
         "provider": "github",
         "owner": "MCityRoleplay",
-        "repo": "Launcher"
+        "repo": "Launcher",
+        "releaseType": "draft"
       }
     ]
   }
