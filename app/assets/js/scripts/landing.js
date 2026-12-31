@@ -2,6 +2,7 @@
  * Script for landing.ejs
  */
 // Requirements
+const fs                      = require('fs-extra')
 const { URL }                 = require('url')
 const {
     MojangRestAPI,
@@ -29,6 +30,7 @@ const {
 
 // Internal Requirements
 const DiscordWrapper          = require('./assets/js/discordwrapper')
+const { findWrongFiles }      = require('./assets/js/filecheck')
 const ProcessBuilder          = require('./assets/js/processbuilder')
 
 // Launch Elements
@@ -525,6 +527,13 @@ async function dlAsync(login = true) {
                 setDownloadPercentage(percent)
             })
             setDownloadPercentage(100)
+
+            // What arrived must be right too, the game's own files included.
+            if(await fullRepairModule.verifyFiles(() => {}) > 0) {
+                showLaunchFailure(Lang.queryJS('landing.dlAsync.errorDuringFileDownloadTitle'), Lang.queryJS('landing.dlAsync.filesIncomplete'))
+                fullRepairModule.destroyReceiver()
+                return
+            }
         } catch(err) {
             loggerLaunchSuite.error('Error during file download.')
             showLaunchFailure(Lang.queryJS('landing.dlAsync.errorDuringFileDownloadTitle'), escapeHTML(err.displayable) || Lang.queryJS('landing.dlAsync.seeConsoleForDetails'))
@@ -538,6 +547,24 @@ async function dlAsync(login = true) {
     remote.getCurrentWindow().setProgressBar(-1)
 
     fullRepairModule.destroyReceiver()
+
+    // Nothing starts with a file that is not the one in the signed list.
+    // A list used for development is not signed, and may have no hashes.
+    if(!DistroAPI.isDevMode()) {
+        const wrongFiles = await findWrongFiles(serv.modules)
+        if(wrongFiles.length > 0) {
+            for(const file of wrongFiles) {
+                loggerLaunchSuite.error(`${file.path} is not the file in the list.`)
+                // It is downloaded again the next time.
+                await fs.remove(file.path)
+            }
+            showLaunchFailure(
+                Lang.queryJS('landing.dlAsync.errorDuringFileVerificationTitle'),
+                Lang.queryJS('landing.dlAsync.wrongFiles', { files: wrongFiles.map(file => escapeHTML(file.name)).join('<br>') })
+            )
+            return
+        }
+    }
 
     setLaunchDetails(Lang.queryJS('landing.dlAsync.preparingToLaunch'))
 
