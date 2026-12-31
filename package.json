@@ -1,6 +1,6 @@
 {
   "name": "mcitylauncher",
-  "version": "1.0.9",
+  "version": "1.1.0",
   "productName": "MCity-Launcher",
   "description": "Modded minecraft launcher for the MCity Roleplay server.",
   "author": "Daniel Scalzi (https://github.com/dscalzi/)",
@@ -17,7 +17,8 @@
     "dist:win": "npm run dist -- -w",
     "dist:mac": "npm run dist -- -m",
     "dist:linux": "npm run dist -- -l",
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "test": "node --test"
   },
   "engines": {
     "node": "22.x.x"
