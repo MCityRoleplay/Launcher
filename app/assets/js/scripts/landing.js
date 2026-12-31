@@ -151,7 +151,7 @@ function updateSelectedAccount(authUser){
         if(authUser.uuid != null && authUser.type !== 'offline'){
             document.getElementById('avatarContainer').style.backgroundImage = `url('https://mc-heads.net/body/${authUser.uuid}/right')`
         } else {
-            document.getElementById('avatarContainer').style.backgroundImage = `url('assets/images/SealCircle.png')`
+            document.getElementById('avatarContainer').style.backgroundImage = 'url("assets/images/SealCircle.png")'
         }
     }
     user_text.innerHTML = username

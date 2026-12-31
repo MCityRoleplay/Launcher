@@ -1,0 +1,7 @@
+version: 2
+updates:
+  # Actions are pinned to a commit: this proposes the newer ones
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
