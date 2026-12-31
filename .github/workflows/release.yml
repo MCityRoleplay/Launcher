@@ -35,8 +35,10 @@ jobs:
     strategy:
       # One after the other: both add their files to the same draft
       max-parallel: 1
+      # GitHub does not always have a free Mac: the installer for Windows does not wait for it
+      fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest]
+        os: [windows-latest, macos-latest]
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
