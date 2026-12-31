@@ -3966,3 +3966,9 @@ input:checked + .toggleSwitchSlider:before {
 .rotating {
     animation: rotating 10s linear infinite;
 }
+
+/* Texts that come from outside keep their lines, and nothing else. */
+.plainText,
+.settingsChangelogText {
+    white-space: pre-line;
+}

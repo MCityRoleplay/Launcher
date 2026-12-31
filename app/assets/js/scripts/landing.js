@@ -2,6 +2,7 @@
  * Script for landing.ejs
  */
 // Requirements
+const fs                      = require('fs-extra')
 const { URL }                 = require('url')
 const {
     MojangRestAPI,
@@ -29,6 +30,8 @@ const {
 
 // Internal Requirements
 const DiscordWrapper          = require('./assets/js/discordwrapper')
+const { findWrongFiles }      = require('./assets/js/filecheck')
+const { findInstaller, prepareNeoForge } = require('./assets/js/neoforge')
 const ProcessBuilder          = require('./assets/js/processbuilder')
 
 // Launch Elements
@@ -65,7 +68,7 @@ function toggleLaunchArea(loading){
  * @param {string} details The new text for the loading details.
  */
 function setLaunchDetails(details){
-    launch_details_text.innerHTML = details
+    launch_details_text.textContent = details
 }
 
 /**
@@ -154,7 +157,7 @@ function updateSelectedAccount(authUser){
             document.getElementById('avatarContainer').style.backgroundImage = 'url("assets/images/SealCircle.png")'
         }
     }
-    user_text.innerHTML = username
+    user_text.textContent = username
 }
 updateSelectedAccount(ConfigManager.getSelectedAccount())
 
@@ -165,14 +168,14 @@ function updateSelectedServer(serv){
     }
     ConfigManager.setSelectedServer(serv != null ? serv.rawServer.id : null)
     ConfigManager.save()
-    server_selection_button.innerHTML = '&#8226; ' + (serv != null ? serv.rawServer.name : Lang.queryJS('landing.noSelection'))
+    server_selection_button.textContent = '\u2022 ' + (serv != null ? serv.rawServer.name : Lang.queryJS('landing.noSelection'))
     if(getCurrentView() === VIEWS.settings){
         animateSettingsTabRefresh()
     }
     setLaunchEnabled(serv != null)
 }
 // Real text is set in uibinder.js on distributionIndexDone.
-server_selection_button.innerHTML = '&#8226; ' + Lang.queryJS('landing.selectedServer.loading')
+server_selection_button.textContent = '\u2022 ' + Lang.queryJS('landing.selectedServer.loading')
 server_selection_button.onclick = async e => {
     e.target.blur()
     await toggleServerSelection(true)
@@ -203,7 +206,7 @@ const refreshMojangStatuses = async function(){
 
         const tooltipHTML = `<div class="mojangStatusContainer">
             <span class="mojangStatusIcon" style="color: ${MojangRestAPI.statusToHex(service.status)};">&#8226;</span>
-            <span class="mojangStatusName">${service.name}</span>
+            <span class="mojangStatusName">${escapeHTML(service.name)}</span>
         </div>`
         if(service.essential){
             tooltipEssentialHTML += tooltipHTML
@@ -257,13 +260,13 @@ const refreshServerStatus = async (fade = false) => {
     }
     if(fade){
         $('#server_status_wrapper').fadeOut(250, () => {
-            document.getElementById('landingPlayerLabel').innerHTML = pLabel
-            document.getElementById('player_count').innerHTML = pVal
+            document.getElementById('landingPlayerLabel').textContent = pLabel
+            document.getElementById('player_count').textContent = pVal
             $('#server_status_wrapper').fadeIn(500)
         })
     } else {
-        document.getElementById('landingPlayerLabel').innerHTML = pLabel
-        document.getElementById('player_count').innerHTML = pVal
+        document.getElementById('landingPlayerLabel').textContent = pLabel
+        document.getElementById('player_count').textContent = pVal
     }
     
 }
@@ -492,7 +495,7 @@ async function dlAsync(login = true) {
 
     fullRepairModule.childProcess.on('error', (err) => {
         loggerLaunchSuite.error('Error during launch', err)
-        showLaunchFailure(Lang.queryJS('landing.dlAsync.errorDuringLaunchTitle'), err.message || Lang.queryJS('landing.dlAsync.errorDuringLaunchText'))
+        showLaunchFailure(Lang.queryJS('landing.dlAsync.errorDuringLaunchTitle'), escapeHTML(err.message) || Lang.queryJS('landing.dlAsync.errorDuringLaunchText'))
     })
     fullRepairModule.childProcess.on('close', (code, _signal) => {
         if(code !== 0){
@@ -511,7 +514,7 @@ async function dlAsync(login = true) {
         setLaunchPercentage(100)
     } catch (err) {
         loggerLaunchSuite.error('Error during file validation.')
-        showLaunchFailure(Lang.queryJS('landing.dlAsync.errorDuringFileVerificationTitle'), err.displayable || Lang.queryJS('landing.dlAsync.seeConsoleForDetails'))
+        showLaunchFailure(Lang.queryJS('landing.dlAsync.errorDuringFileVerificationTitle'), escapeHTML(err.displayable) || Lang.queryJS('landing.dlAsync.seeConsoleForDetails'))
         return
     }
     
@@ -525,9 +528,16 @@ async function dlAsync(login = true) {
                 setDownloadPercentage(percent)
             })
             setDownloadPercentage(100)
+
+            // What arrived must be right too, the game's own files included.
+            if(await fullRepairModule.verifyFiles(() => {}) > 0) {
+                showLaunchFailure(Lang.queryJS('landing.dlAsync.errorDuringFileDownloadTitle'), Lang.queryJS('landing.dlAsync.filesIncomplete'))
+                fullRepairModule.destroyReceiver()
+                return
+            }
         } catch(err) {
             loggerLaunchSuite.error('Error during file download.')
-            showLaunchFailure(Lang.queryJS('landing.dlAsync.errorDuringFileDownloadTitle'), err.displayable || Lang.queryJS('landing.dlAsync.seeConsoleForDetails'))
+            showLaunchFailure(Lang.queryJS('landing.dlAsync.errorDuringFileDownloadTitle'), escapeHTML(err.displayable) || Lang.queryJS('landing.dlAsync.seeConsoleForDetails'))
             return
         }
     } else {
@@ -538,6 +548,36 @@ async function dlAsync(login = true) {
     remote.getCurrentWindow().setProgressBar(-1)
 
     fullRepairModule.destroyReceiver()
+
+    // Nothing starts with a file that is not the one in the signed list.
+    // A list used for development is not signed, and may have no hashes.
+    if(!DistroAPI.isDevMode()) {
+        const wrongFiles = await findWrongFiles(serv.modules)
+        if(wrongFiles.length > 0) {
+            for(const file of wrongFiles) {
+                loggerLaunchSuite.error(`${file.path} is not the file in the list.`)
+                // It is downloaded again the next time.
+                await fs.remove(file.path)
+            }
+            showLaunchFailure(
+                Lang.queryJS('landing.dlAsync.errorDuringFileVerificationTitle'),
+                Lang.queryJS('landing.dlAsync.wrongFiles', { files: wrongFiles.map(file => escapeHTML(file.name)).join('<br>') })
+            )
+            return
+        }
+    }
+
+    const installer = findInstaller(serv)
+    if(installer != null) {
+        setLaunchDetails(Lang.queryJS('landing.dlAsync.preparingNeoForge'))
+        try {
+            await prepareNeoForge(installer.getPath(), ConfigManager.getCommonDirectory(), ConfigManager.getJavaExecutable(serv.rawServer.id))
+        } catch(err) {
+            loggerLaunchSuite.error('Error while preparing NeoForge.', err)
+            showLaunchFailure(Lang.queryJS('landing.dlAsync.errorDuringLaunchTitle'), Lang.queryJS('landing.dlAsync.neoForgeFailed'))
+            return
+        }
+    }
 
     setLaunchDetails(Lang.queryJS('landing.dlAsync.preparingToLaunch'))
 
@@ -939,19 +979,13 @@ document.addEventListener('keydown', (e) => {
  * @param {number} index The article index.
  */
 function displayArticle(articleObject, index){
-    newsArticleTitle.innerHTML = articleObject.title
+    newsArticleTitle.textContent = articleObject.title
     newsArticleTitle.href = articleObject.link
-    newsArticleAuthor.innerHTML = 'by ' + articleObject.author
-    newsArticleDate.innerHTML = articleObject.date
-    newsArticleComments.innerHTML = articleObject.comments
+    newsArticleAuthor.textContent = 'by ' + articleObject.author
+    newsArticleDate.textContent = articleObject.date
+    newsArticleComments.textContent = articleObject.comments
     newsArticleComments.href = articleObject.commentsLink
-    newsArticleContentScrollable.innerHTML = '<div id="newsArticleContentWrapper"><div class="newsArticleSpacerTop"></div>' + articleObject.content + '<div class="newsArticleSpacerBot"></div></div>'
-    Array.from(newsArticleContentScrollable.getElementsByClassName('bbCodeSpoilerButton')).forEach(v => {
-        v.onclick = () => {
-            const text = v.parentElement.getElementsByClassName('bbCodeSpoilerText')[0]
-            text.style.display = text.style.display === 'block' ? 'none' : 'block'
-        }
-    })
+    newsArticleContentScrollable.innerHTML = '<div id="newsArticleContentWrapper"><div class="newsArticleSpacerTop"></div><div class="plainText">' + escapeHTML(articleObject.content) + '</div><div class="newsArticleSpacerBot"></div></div>'
     newsNavigationStatus.innerHTML = Lang.query('ejs.landing.newsNavigationStatus', {currentPage: index, totalPages: newsArr.length})
     newsContent.setAttribute('article', index-1)
 }
@@ -971,7 +1005,6 @@ async function loadNews(){
     const promise = new Promise((resolve, reject) => {
         
         const newsFeed = distroData.rawDistribution.rss
-        const newsHost = new URL(newsFeed).origin + '/'
         $.ajax({
             url: newsFeed,
             success: (data) => {
@@ -989,13 +1022,7 @@ async function loadNews(){
                     let comments = el.find('slash\\:comments').text() || '0'
                     comments = comments + ' Comment' + (comments === '1' ? '' : 's')
 
-                    // Fix relative links in content.
-                    let content = el.find('content\\:encoded').text()
-                    let regex = /src="(?!http:\/\/|https:\/\/)(.+?)"/g
-                    let matches
-                    while((matches = regex.exec(content))){
-                        content = content.replace(`"${matches[1]}"`, `"${newsHost + matches[1]}"`)
-                    }
+                    const content = htmlToText(el.find('content\\:encoded').text())
 
                     let link   = el.find('link').text()
                     let title  = el.find('title').text()

@@ -37,5 +37,7 @@ jobs:
 
       - run: npm run lint
 
+      - run: npm test
+
       - name: Build the installers
         run: npm run dist -- --publish never
