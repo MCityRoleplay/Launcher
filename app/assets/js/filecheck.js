@@ -34,4 +34,4 @@ async function findWrongFiles(modules) {
     return wrong
 }
 
-module.exports = { findWrongFiles }
+module.exports = { findWrongFiles, sha256 }

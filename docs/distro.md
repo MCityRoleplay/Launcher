@@ -378,6 +378,10 @@ The size of the artifact.
 
 The MD5 hash of the artifact. This will be used to validate local artifacts.
 
+### `Artifact.SHA256: string`
+
+The SHA-256 of the artifact. Before the game starts, every file is compared with it. If a file is different, or has no SHA-256 in the list, the game does not start.
+
 ### `Artifact.path: string`
 
 **OPTIONAL**
@@ -440,6 +444,14 @@ Ex.
 ```
 
 All of forge's required libraries are declared in the `version.json` file found in the root of the forge jar file. These libraries MUST be hosted and declared a submodules or forge will not work.
+
+#### NeoForge
+
+A NeoForge server has the official installer as its `ForgeHosted` module, with the id `net.neoforged:neoforge:<version>:installer` and `"classpath": false`. Its submodules are the version file and the libraries that the installer asks for, with the addresses of their official sites. The libraries that only the installer needs have `"classpath": false` too.
+
+The launcher runs the installer after checking it. It prepares the changed files of Minecraft on the computer of the player, because they cannot be distributed. It runs again only if one of those files changes.
+
+---
 
 There were plans to add a `Forge` type, in which the required libraries would be resolved by the launcher and downloaded from forge's servers. The forge servers are down at times, however, so this plan was stopped half-implemented.
 

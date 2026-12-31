@@ -31,6 +31,7 @@ const {
 // Internal Requirements
 const DiscordWrapper          = require('./assets/js/discordwrapper')
 const { findWrongFiles }      = require('./assets/js/filecheck')
+const { findInstaller, prepareNeoForge } = require('./assets/js/neoforge')
 const ProcessBuilder          = require('./assets/js/processbuilder')
 
 // Launch Elements
@@ -562,6 +563,18 @@ async function dlAsync(login = true) {
                 Lang.queryJS('landing.dlAsync.errorDuringFileVerificationTitle'),
                 Lang.queryJS('landing.dlAsync.wrongFiles', { files: wrongFiles.map(file => escapeHTML(file.name)).join('<br>') })
             )
+            return
+        }
+    }
+
+    const installer = findInstaller(serv)
+    if(installer != null) {
+        setLaunchDetails(Lang.queryJS('landing.dlAsync.preparingNeoForge'))
+        try {
+            await prepareNeoForge(installer.getPath(), ConfigManager.getCommonDirectory(), ConfigManager.getJavaExecutable(serv.rawServer.id))
+        } catch(err) {
+            loggerLaunchSuite.error('Error while preparing NeoForge.', err)
+            showLaunchFailure(Lang.queryJS('landing.dlAsync.errorDuringLaunchTitle'), Lang.queryJS('landing.dlAsync.neoForgeFailed'))
             return
         }
     }
