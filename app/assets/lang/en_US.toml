@@ -171,12 +171,11 @@ offline = "OFFLINE"
 players = "PLAYERS"
 
 [js.landing.java]
-checking = "Looking for Java.."
 preparing = "Preparing Java {major}.."
 downloading = "Downloading Java {major}: {received} of {size} MB"
 installing = "Installing Java {major}.."
 failedTitle = "Java Was Not Installed"
-failedText = 'The game needs Java {major}, and the launcher could not install it. Check your connection and that there is free space on the disk, then press Play again.<br><br>If it does not work, install Java {major} (64-bit) from <a href="https://adoptium.net/temurin/releases/?version={major}">adoptium.net</a> and press Play again.'
+failedText = 'The game needs Java {major}, and the launcher could not install it. Check your connection and that there is free space on the disk, then press Play again.<br><br>If it does not work, install Java {major} (64-bit) from <a href="https://adoptium.net/temurin/releases/?version={major}">adoptium.net</a>, choose it in the settings under Java, and press Play again.'
 
 [js.landing.dlAsync]
 loadingServerInfo = "Loading server information.."

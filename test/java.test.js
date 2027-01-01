@@ -6,6 +6,8 @@ const os = require('os')
 const path = require('path')
 const { after, before, test } = require('node:test')
 
+const { getLauncherRuntimeDir, javaExecFromRoot } = require('helios-core/java')
+
 const { download, findJava } = require('../app/assets/js/java')
 
 const CONTENT = Buffer.alloc(200000, 'java')
@@ -68,10 +70,9 @@ test('another file is refused and removed', async () => {
     assert.deepEqual(fs.readdirSync(folder), [])
 })
 
-test('a search that fails, never ends or finds nothing counts as no Java', async () => {
-    const search = result => findJava(folder, '21.x', result, 50)
-    assert.equal(await search(async () => null), null)
-    assert.equal(await search(async () => { throw new Error('damaged settings') }), null)
-    assert.equal(await search(() => new Promise(() => {})), null)
-    assert.match(await search(async () => ({ path: 'somewhere' })), /^somewhere.*javaw?(\.exe)?$/)
+test('a Java that does not start is not used', async () => {
+    const java = path.join(getLauncherRuntimeDir(folder), 'jdk-21-half', path.relative('root', javaExecFromRoot('root')))
+    fs.mkdirSync(path.dirname(java), { recursive: true })
+    fs.writeFileSync(java, 'half a file', { mode: 0o755 })
+    assert.equal(await findJava(folder, '21.x'), null)
 })

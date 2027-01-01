@@ -1,7 +1,7 @@
 const fs = require('fs-extra')
 const got = require('got')
 const { LoggerUtil } = require('helios-core')
-const { discoverBestJvmInstallation, ensureJavaDirIsRoot, extractJdk, getLauncherRuntimeDir, javaExecFromRoot, validateSelectedJvm } = require('helios-core/java')
+const { ensureJavaDirIsRoot, extractJdk, getLauncherRuntimeDir, javaExecFromRoot, validateSelectedJvm } = require('helios-core/java')
 const path = require('path')
 const { pipeline } = require('stream/promises')
 
@@ -14,34 +14,27 @@ const SYSTEMS = { win32: 'windows', darwin: 'mac', linux: 'linux' }
 const ARCHITECTURES = { x64: 'x64', arm64: 'aarch64' }
 
 const ATTEMPTS = 3
-const SEARCH_LIMIT = 30000
 // Between one piece of a download and the next, not for the whole of it: some connections are slow.
 const TIMEOUT = { lookup: 15000, connect: 15000, response: 30000, socket: 30000 }
 
 /**
- * The best Java already on this computer, or null. A search that fails or never ends counts as none:
- * it reads the settings of other programs, which can be damaged.
+ * The Java that the launcher has installed, or null. Others on the computer are not searched for: on Windows that
+ * goes through the registry and every drive, and may never end. Whoever wants another one chooses it in the settings.
  *
  * @param {string} dataDir The folder of the launcher.
  * @param {string} supported The versions that the server accepts.
- * @returns {Promise<string | null>} The Java executable.
+ * @returns {Promise<string | null>} The Java executable, which has been tried.
  */
-async function findJava(dataDir, supported, search = discoverBestJvmInstallation, limit = SEARCH_LIMIT) {
-    let timer
-    try {
-        const found = await Promise.race([
-            search(dataDir, supported),
-            new Promise((_, reject) => {
-                timer = setTimeout(() => reject(new Error('The search takes too long.')), limit)
-            })
-        ])
-        return found == null ? null : javaExecFromRoot(found.path)
-    } catch (err) {
-        logger.warn('Could not look for Java on this computer.', err)
-        return null
-    } finally {
-        clearTimeout(timer)
+async function findJava(dataDir, supported) {
+    const folder = getLauncherRuntimeDir(dataDir)
+    await fs.ensureDir(folder)
+    for (const name of await fs.readdir(folder)) {
+        const java = javaExecFromRoot(path.join(folder, name))
+        if (await fs.pathExists(java) && await validateSelectedJvm(ensureJavaDirIsRoot(java), supported) != null) {
+            return java
+        }
     }
+    return null
 }
 
 /** The newest Java of a major version for this computer: only what is needed to run programs, a quarter of the full one. */

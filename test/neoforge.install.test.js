@@ -18,11 +18,13 @@ test('in an empty folder the launcher installs Java, and with it NeoForge, only 
     // A space and an accent, as in the names of many users
     const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'launcher test è '))
     try {
+        assert.equal(await findJava(folder, '21.x'), null)
         const sizes = []
         const java = await installJava(21, folder, { onProgress: (received, size) => sizes.push([received, size]) })
         assert.deepEqual(new Set(sizes.at(-1)).size, 1)
         assert.ok(java.startsWith(folder))
-        assert.ok(await findJava(folder, '21.x'))
+        assert.equal(await findJava(folder, '21.x'), java)
+        assert.equal(await findJava(folder, '17.x'), null)
 
         const installer = path.join(folder, `libraries/net/neoforged/neoforge/${VERSION}/neoforge-${VERSION}-installer.jar`)
         const response = await fetch(`https://maven.neoforged.net/releases/net/neoforged/neoforge/${VERSION}/neoforge-${VERSION}-installer.jar`)

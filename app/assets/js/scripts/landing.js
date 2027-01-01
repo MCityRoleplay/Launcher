@@ -294,13 +294,13 @@ function showLaunchFailure(title, desc){
 /* Java */
 
 /**
- * Find a Java for the server, or install one for the launcher only, and then start the game.
+ * Use the Java of the launcher, which is installed the first time, and then start the game.
  *
  * @param {import('helios-core/common').HeliosServer['effectiveJavaOptions']} javaOptions What the server accepts.
  */
 async function prepareJavaAndLaunch({ supported, suggestedMajor: major }){
 
-    setLaunchDetails(Lang.queryJS('landing.java.checking'))
+    setLaunchDetails(Lang.queryJS('landing.java.preparing', { major }))
     toggleLaunchArea(true)
     setLaunchPercentage(0)
 
@@ -309,7 +309,6 @@ async function prepareJavaAndLaunch({ supported, suggestedMajor: major }){
 
     if(java == null) {
         const inMB = bytes => Math.round(bytes / 1e6)
-        setLaunchDetails(Lang.queryJS('landing.java.preparing', { major }))
         try {
             java = await installJava(major, dataDir, {
                 onProgress: (received, size) => {
