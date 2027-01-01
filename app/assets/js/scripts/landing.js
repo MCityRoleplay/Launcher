@@ -10,27 +10,22 @@ const {
 }                             = require('helios-core/mojang')
 const {
     RestResponseStatus,
-    isDisplayableError,
-    validateLocalFile
+    isDisplayableError
 }                             = require('helios-core/common')
 const {
     FullRepair,
     DistributionIndexProcessor,
-    MojangIndexProcessor,
-    downloadFile
+    MojangIndexProcessor
 }                             = require('helios-core/dl')
 const {
     validateSelectedJvm,
-    ensureJavaDirIsRoot,
-    javaExecFromRoot,
-    discoverBestJvmInstallation,
-    latestOpenJDK,
-    extractJdk
+    ensureJavaDirIsRoot
 }                             = require('helios-core/java')
 
 // Internal Requirements
 const DiscordWrapper          = require('./assets/js/discordwrapper')
 const { findWrongFiles }      = require('./assets/js/filecheck')
+const { findJava, installJava } = require('./assets/js/java')
 const { findInstaller, prepareNeoForge } = require('./assets/js/neoforge')
 const ProcessBuilder          = require('./assets/js/processbuilder')
 
@@ -108,7 +103,7 @@ document.getElementById('launch_button').addEventListener('click', async e => {
         const server = (await DistroAPI.getDistribution()).getServerById(ConfigManager.getSelectedServer())
         const jExe = ConfigManager.getJavaExecutable(ConfigManager.getSelectedServer())
         if(jExe == null){
-            await asyncSystemScan(server.effectiveJavaOptions)
+            await prepareJavaAndLaunch(server.effectiveJavaOptions)
         } else {
 
             setLaunchDetails(Lang.queryJS('landing.launch.pleaseWait'))
@@ -121,7 +116,7 @@ document.getElementById('launch_button').addEventListener('click', async e => {
                 await dlAsync()
 
             } else {
-                await asyncSystemScan(server.effectiveJavaOptions)
+                await prepareJavaAndLaunch(server.effectiveJavaOptions)
             }
         }
     } catch(err) {
@@ -296,148 +291,52 @@ function showLaunchFailure(title, desc){
     toggleLaunchArea(false)
 }
 
-/* System (Java) Scan */
+/* Java */
 
 /**
- * Asynchronously scan the system for valid Java installations.
- * 
- * @param {boolean} launchAfter Whether we should begin to launch after scanning. 
+ * Use the Java of the launcher, which is installed the first time, and then start the game.
+ *
+ * @param {import('helios-core/common').HeliosServer['effectiveJavaOptions']} javaOptions What the server accepts.
  */
-async function asyncSystemScan(effectiveJavaOptions, launchAfter = true){
+async function prepareJavaAndLaunch({ supported, suggestedMajor: major }){
 
-    setLaunchDetails(Lang.queryJS('landing.systemScan.checking'))
+    setLaunchDetails(Lang.queryJS('landing.java.preparing', { major }))
     toggleLaunchArea(true)
-    setLaunchPercentage(0, 100)
+    setLaunchPercentage(0)
 
-    const jvmDetails = await discoverBestJvmInstallation(
-        ConfigManager.getDataDirectory(),
-        effectiveJavaOptions.supported
-    )
+    const dataDir = ConfigManager.getDataDirectory()
+    let java = await findJava(dataDir, supported)
 
-    if(jvmDetails == null) {
-        // If the result is null, no valid Java installation was found.
-        // Show this information to the user.
-        setOverlayContent(
-            Lang.queryJS('landing.systemScan.noCompatibleJava'),
-            Lang.queryJS('landing.systemScan.installJavaMessage', { 'major': effectiveJavaOptions.suggestedMajor }),
-            Lang.queryJS('landing.systemScan.installJava'),
-            Lang.queryJS('landing.systemScan.installJavaManually')
-        )
-        setOverlayHandler(() => {
-            setLaunchDetails(Lang.queryJS('landing.systemScan.javaDownloadPrepare'))
-            toggleOverlay(false)
-            
-            try {
-                downloadJava(effectiveJavaOptions, launchAfter)
-            } catch(err) {
-                loggerLanding.error('Unhandled error in Java Download', err)
-                showLaunchFailure(Lang.queryJS('landing.systemScan.javaDownloadFailureTitle'), Lang.queryJS('landing.systemScan.javaDownloadFailureText'))
-            }
-        })
-        setDismissHandler(() => {
-            $('#overlayContent').fadeOut(250, () => {
-                //$('#overlayDismiss').toggle(false)
-                setOverlayContent(
-                    Lang.queryJS('landing.systemScan.javaRequired', { 'major': effectiveJavaOptions.suggestedMajor }),
-                    Lang.queryJS('landing.systemScan.javaRequiredMessage', { 'major': effectiveJavaOptions.suggestedMajor }),
-                    Lang.queryJS('landing.systemScan.javaRequiredDismiss'),
-                    Lang.queryJS('landing.systemScan.javaRequiredCancel')
-                )
-                setOverlayHandler(() => {
-                    toggleLaunchArea(false)
-                    toggleOverlay(false)
-                })
-                setDismissHandler(() => {
-                    toggleOverlay(false, true)
-
-                    asyncSystemScan(effectiveJavaOptions, launchAfter)
-                })
-                $('#overlayContent').fadeIn(250)
+    if(java == null) {
+        const inMB = bytes => Math.round(bytes / 1e6)
+        try {
+            java = await installJava(major, dataDir, {
+                onProgress: (received, size) => {
+                    setLaunchDetails(Lang.queryJS('landing.java.downloading', { major, received: inMB(received), size: inMB(size) }))
+                    setDownloadPercentage(Math.min(100, Math.trunc(received / size * 100)))
+                },
+                onExtract: () => {
+                    setLaunchDetails(Lang.queryJS('landing.java.installing', { major }))
+                    remote.getCurrentWindow().setProgressBar(2)
+                }
             })
-        })
-        toggleOverlay(true, true)
-    } else {
-        // Java installation found, use this to launch the game.
-        const javaExec = javaExecFromRoot(jvmDetails.path)
-        ConfigManager.setJavaExecutable(ConfigManager.getSelectedServer(), javaExec)
-        ConfigManager.save()
-
-        // We need to make sure that the updated value is on the settings UI.
-        // Just incase the settings UI is already open.
-        settingsJavaExecVal.value = javaExec
-        await populateJavaExecDetails(settingsJavaExecVal.value)
-
-        // TODO Callback hell, refactor
-        // TODO Move this out, separate concerns.
-        if(launchAfter){
-            await dlAsync()
+        } catch(err) {
+            loggerLanding.error('Java could not be installed.', err)
+            showLaunchFailure(Lang.queryJS('landing.java.failedTitle'), Lang.queryJS('landing.java.failedText', { major }))
+            return
+        } finally {
+            remote.getCurrentWindow().setProgressBar(-1)
         }
     }
 
-}
-
-async function downloadJava(effectiveJavaOptions, launchAfter = true) {
-
-    // TODO Error handling.
-    // asset can be null.
-    const asset = await latestOpenJDK(
-        effectiveJavaOptions.suggestedMajor,
-        ConfigManager.getDataDirectory(),
-        effectiveJavaOptions.distribution)
-
-    if(asset == null) {
-        throw new Error(Lang.queryJS('landing.downloadJava.findJdkFailure'))
-    }
-
-    let received = 0
-    await downloadFile(asset.url, asset.path, ({ transferred }) => {
-        received = transferred
-        setDownloadPercentage(Math.trunc((transferred/asset.size)*100))
-    })
-    setDownloadPercentage(100)
-
-    if(received != asset.size) {
-        loggerLanding.warn(`Java Download: Expected ${asset.size} bytes but received ${received}`)
-        if(!await validateLocalFile(asset.path, asset.algo, asset.hash)) {
-            log.error(`Hashes do not match, ${asset.id} may be corrupted.`)
-            // Don't know how this could happen, but report it.
-            throw new Error(Lang.queryJS('landing.downloadJava.javaDownloadCorruptedError'))
-        }
-    }
-
-    // Extract
-    // Show installing progress bar.
-    remote.getCurrentWindow().setProgressBar(2)
-
-    // Wait for extration to complete.
-    const eLStr = Lang.queryJS('landing.downloadJava.extractingJava')
-    let dotStr = ''
-    setLaunchDetails(eLStr)
-    const extractListener = setInterval(() => {
-        if(dotStr.length >= 3){
-            dotStr = ''
-        } else {
-            dotStr += '.'
-        }
-        setLaunchDetails(eLStr + dotStr)
-    }, 750)
-
-    const newJavaExec = await extractJdk(asset.path)
-
-    // Extraction complete, remove the loading from the OS progress bar.
-    remote.getCurrentWindow().setProgressBar(-1)
-
-    // Extraction completed successfully.
-    ConfigManager.setJavaExecutable(ConfigManager.getSelectedServer(), newJavaExec)
+    ConfigManager.setJavaExecutable(ConfigManager.getSelectedServer(), java)
     ConfigManager.save()
 
-    clearInterval(extractListener)
-    setLaunchDetails(Lang.queryJS('landing.downloadJava.javaInstalled'))
+    // The settings may already be open.
+    settingsJavaExecVal.value = java
+    await populateJavaExecDetails(java)
 
-    // TODO Callback hell
-    // Refactor the launch functions
-    asyncSystemScan(effectiveJavaOptions, launchAfter)
-
+    await dlAsync()
 }
 
 // Keep reference to Minecraft Process

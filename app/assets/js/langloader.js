@@ -18,7 +18,7 @@ exports.query = function(id, placeHolders){
     let text = res === lang ? '' : res
     if (placeHolders) {
         Object.entries(placeHolders).forEach(([key, value]) => {
-            text = text.replace(`{${key}}`, value)
+            text = text.replaceAll(`{${key}}`, () => value)
         })
     }
     return text
